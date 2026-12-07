@@ -116,27 +116,44 @@ def fetch_voucher_records(api, filter_batch=''):
                 'state': raw_state,
             }
 
+    paket_by_lower = {
+        k.strip().lower(): (k, v)
+        for k, v in PAKET_VOUCHER.items()
+    }
+
     records = []
     batches = set()
     paket_counts = Counter()
+    paket_stock_counts = Counter()
+    paket_used_counts = Counter()
+    user_paket_map = {}
     total_stok_rp = 0
-    total_terjual_rp = 0
+    total_terpakai_rp = 0
 
     for u in users_raw:
         uname = u.get('name', '')
         ubatch = u.get('comment', 'TANPA-BATCH') or 'TANPA-BATCH'
         p_info = profile_map.get(uname, {'profile': '-', 'state': 'waiting'})
-        pname = p_info['profile']
+        raw_pname = str(p_info['profile']).strip()
         pstate = p_info['state']
-        p_meta = PAKET_VOUCHER.get(pname, {'harga': 0, 'durasi': '-', 'badge': 'secondary'})
 
+        matched = paket_by_lower.get(raw_pname.lower())
+        if matched:
+            pname, p_meta = matched
+        else:
+            pname = raw_pname
+            p_meta = {'harga': 0, 'durasi': '-', 'badge': 'secondary'}
+
+        user_paket_map[uname] = pname
         batches.add(ubatch)
         paket_counts[pname] += 1
 
-        is_sold = pstate in ('running-active', 'running', 'used', 'expired')
-        if is_sold:
-            total_terjual_rp += p_meta['harga']
+        is_used = pstate in ('running-active', 'running', 'used', 'expired')
+        if is_used:
+            paket_used_counts[pname] += 1
+            total_terpakai_rp += p_meta['harga']
         else:
+            paket_stock_counts[pname] += 1
             total_stok_rp += p_meta['harga']
 
         if pstate == 'running-active':
@@ -159,14 +176,24 @@ def fetch_voucher_records(api, filter_batch=''):
                 'paket': pname,
                 'state': display_state,
                 'status_label': status_label,
-                'is_sold': is_sold,
+                'is_used': is_used,
+                'is_sold': is_used,
                 'batch': ubatch,
                 'harga': p_meta['harga'],
                 'durasi': p_meta['durasi'],
                 'badge': p_meta['badge'],
             })
 
-    return records, batches, paket_counts, total_stok_rp, total_terjual_rp
+    return (
+        records,
+        batches,
+        paket_counts,
+        paket_stock_counts,
+        paket_used_counts,
+        user_paket_map,
+        total_stok_rp,
+        total_terpakai_rp,
+    )
 
 
 def fetch_active_users(api, user_paket_map=None):
